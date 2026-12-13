@@ -38,7 +38,53 @@ _STALE_CLOSE_EXC = (
 )
 _TIMEOUT_EXC = (TimeoutError, socket.timeout)
 _STALE_EXC = _STALE_CLOSE_EXC + _TIMEOUT_EXC
+_INSTANT_IDLE_EOF_EXC = (
+    http.client.RemoteDisconnected,
+    http.client.BadStatusLine,
+    ssl.SSLEOFError,
+)
 _IDEMPOTENT_METHODS = frozenset(("GET", "HEAD", "OPTIONS"))
+
+
+def _default_idle_ttl():
+    """读取连接池空闲连接 TTL（QD_HTTP_POOL_IDLE_TTL，默认 60 秒）。"""
+    try:
+        raw = os.environ.get("QD_HTTP_POOL_IDLE_TTL")
+        if raw is not None and str(raw).strip():
+            return max(5.0, min(300.0, float(raw)))
+    except (TypeError, ValueError):
+        pass
+    return 60.0
+
+
+def _tune_socket(sock):
+    """对新建上游连接开启 TCP_NODELAY 与 OS 级 TCP Keep-Alive，降低首包延迟并尽早感知半开断流。"""
+    if sock is None:
+        return
+    try:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except Exception:
+        pass
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except Exception:
+        return
+    if hasattr(socket, "SIO_KEEPALIVE_VALS") and hasattr(sock, "ioctl"):
+        try:
+            # Windows: enable=1, keepalivetime=30s, keepaliveinterval=10s
+            sock.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 30000, 10000))
+            return
+        except Exception:
+            pass
+    for opt_name, val in (("TCP_KEEPIDLE", 30), ("TCP_KEEPALIVE", 30),
+                          ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 3)):
+        opt = getattr(socket, opt_name, None)
+        if opt is None:
+            continue
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, opt, val)
+        except Exception:
+            pass
 
 
 def pool_enabled():
@@ -464,12 +510,31 @@ class UpstreamHTTPPool(object):
                 host, port, timeout=timeout, context=self._ssl_ctx), False, {}
         return http.client.HTTPConnection(host, port, timeout=timeout), False, {}
 
-    def open_request(self, req, *, timeout=60, proxy_map=None):
-        """发送 urllib.request.Request，返回 PooledHTTPResponse（4xx/5xx 抛 HTTPError）。"""
+    def open_request(self, req, *, timeout=60, connect_timeout=None,
+                     header_timeout=None, proxy_map=None):
+        """发送 urllib.request.Request，返回 PooledHTTPResponse（4xx/5xx 抛 HTTPError）。
+
+        支持三段式超时，避免上游主机或代理隧道黑洞假死时把请求拖到 300–600 秒：
+        - connect_timeout: TCP 建连 + HTTP Proxy CONNECT + TLS 握手超时（新建连接阶段）；
+        - header_timeout : 发送请求体与等待首响 HTTP 响应头超时；
+        - timeout        : 响应头到达后的完整流式读取超时（收到 200 立即恢复）。
+        """
         url = req.full_url if isinstance(req, urllib.request.Request) else str(req)
         method = req.get_method() if isinstance(req, urllib.request.Request) else "GET"
         body = req.data if isinstance(req, urllib.request.Request) else None
         raw_headers = dict(req.header_items()) if isinstance(req, urllib.request.Request) else {}
+
+        stream_timeout = float(timeout) if timeout is not None else 60.0
+        eff_connect_timeout = (
+            min(float(connect_timeout), stream_timeout)
+            if connect_timeout is not None and float(connect_timeout) > 0
+            else stream_timeout
+        )
+        eff_header_timeout = (
+            min(float(header_timeout), stream_timeout)
+            if header_timeout is not None and float(header_timeout) > 0
+            else stream_timeout
+        )
 
         parsed = urllib.parse.urlsplit(url)
         scheme = (parsed.scheme or "https").lower()
@@ -515,12 +580,13 @@ class UpstreamHTTPPool(object):
                     self._stats["misses"] += 1
             if conn is None:
                 conn, abs_target, proxy_auth = self._make_conn(
-                    scheme, host, port, proxy_url, timeout)
+                    scheme, host, port, proxy_url, eff_connect_timeout)
+                conn.timeout = eff_connect_timeout
             else:
-                conn.timeout = timeout
+                conn.timeout = eff_header_timeout
                 if getattr(conn, "sock", None) is not None:
                     try:
-                        conn.sock.settimeout(timeout)
+                        conn.sock.settimeout(eff_header_timeout)
                     except Exception:
                         pass
                 abs_target = bool(proxy_url and scheme == "http")
@@ -533,6 +599,16 @@ class UpstreamHTTPPool(object):
             req_sent = False
             t_req = time.monotonic()
             try:
+                if not reused and callable(getattr(conn, "connect", None)):
+                    conn.connect()
+                    _tune_socket(getattr(conn, "sock", None))
+                conn.timeout = eff_header_timeout
+                sock = getattr(conn, "sock", None)
+                if sock is not None and hasattr(sock, "settimeout"):
+                    try:
+                        sock.settimeout(eff_header_timeout)
+                    except Exception:
+                        pass
                 conn.request(method, req_target, body=body, headers=send_hdrs)
                 req_sent = True
                 resp = conn.getresponse()
@@ -542,10 +618,11 @@ class UpstreamHTTPPool(object):
                 # - Before request finishes sending (not req_sent): safe to retry on fresh conn.
                 # - Idempotent methods: safe to retry.
                 # - Non-idempotent POST after request was sent: only retry instant empty EOF
-                #   (RemoteDisconnected / BadStatusLine within 1.5s, i.e., peer closed idle socket
-                #   before reading); never silently replay after delayed processing/reset.
+                #   (RemoteDisconnected / BadStatusLine / SSLEOFError within 1.5s, i.e., peer
+                #   or proxy closed idle socket before reading); never replay resets or
+                #   delayed failures.
                 _instant_idle_eof = (
-                    isinstance(exc, (http.client.RemoteDisconnected, http.client.BadStatusLine))
+                    isinstance(exc, _INSTANT_IDLE_EOF_EXC)
                     and (time.monotonic() - t_req) < 1.5
                 )
                 if reused and attempt == 0 and (
@@ -567,6 +644,15 @@ class UpstreamHTTPPool(object):
             except Exception as exc:
                 self._discard(conn)
                 raise urllib.error.URLError(exc) from exc
+
+            # Restore full stream timeout now that HTTP response headers arrived.
+            conn.timeout = stream_timeout
+            sock = getattr(conn, "sock", None)
+            if sock is not None and hasattr(sock, "settimeout"):
+                try:
+                    sock.settimeout(stream_timeout)
+                except Exception:
+                    pass
 
             if resp.status >= 400:
                 try:
@@ -605,11 +691,18 @@ class UpstreamHTTPPool(object):
         return snapshot
 
 
-_DEFAULT_POOL = UpstreamHTTPPool()
+_DEFAULT_POOL = UpstreamHTTPPool(idle_ttl=_default_idle_ttl())
 
 
-def open_request(req, *, timeout=60, proxy_map=None):
-    return _DEFAULT_POOL.open_request(req, timeout=timeout, proxy_map=proxy_map)
+def open_request(req, *, timeout=60, connect_timeout=None, header_timeout=None,
+                 proxy_map=None):
+    return _DEFAULT_POOL.open_request(
+        req,
+        timeout=timeout,
+        connect_timeout=connect_timeout,
+        header_timeout=header_timeout,
+        proxy_map=proxy_map,
+    )
 
 
 def status():

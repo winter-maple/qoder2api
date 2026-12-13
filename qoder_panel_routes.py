@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 import qoder_accounts
 import qoder_activity
 import qoder_http_pool
+import qoder_image_upload
 import qoder_images
 import qoder_pricing
 import qoder_settings
@@ -146,6 +147,7 @@ class PanelRoutesMixin(object):
                 "env": r.env_report(),
                 "quality": r.quality_snapshot(),
                 "image_preflight": qoder_images.status(),
+                "image_oss_upload": qoder_image_upload.status(),
                 "analytics_cache": r._USAGE_REPORT_CACHE.status(),
                 "adaptive_throttle": r._ADAPTIVE_THROTTLE.snapshot(
                     enabled=qoder_traffic_guard.adaptive_throttle_enabled(r._traffic_guard_mode())

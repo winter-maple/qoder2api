@@ -17,6 +17,7 @@ import urllib.request
 
 import qoder_accounts
 import qoder_http_pool
+import qoder_image_upload
 import qoder_keepalive
 import qoder_routing
 import qoder_settings
@@ -40,6 +41,32 @@ from qoder_runtime import get_runtime as _p, resolve_attr as _px
 
 def qoder_encode(*args, **kwargs):
     return _px("qoder_encode", _qoder_encode_orig)(*args, **kwargs)
+
+
+def _upstream_connect_timeout():
+    """上游建连/代理 CONNECT/TLS 握手超时（秒，QD_UPSTREAM_CONNECT_TIMEOUT，默认 15s）。"""
+    try:
+        raw = os.environ.get("QD_UPSTREAM_CONNECT_TIMEOUT")
+        if raw is not None and str(raw).strip():
+            return max(2.0, min(120.0, float(raw)))
+    except (TypeError, ValueError):
+        pass
+    return 15.0
+
+
+def _upstream_header_timeout():
+    """上游首响 HTTP 头超时（秒，QD_UPSTREAM_HEADER_TIMEOUT，默认 120s）。
+
+    流式响应头到达后由连接池立即恢复完整 600s 流读超时；该上限仅防止网关或代理
+    在首响前静默假死拖到 300–600s 才触发备用主机切换。
+    """
+    try:
+        raw = os.environ.get("QD_UPSTREAM_HEADER_TIMEOUT")
+        if raw is not None and str(raw).strip():
+            return max(15.0, min(600.0, float(raw)))
+    except (TypeError, ValueError):
+        pass
+    return 120.0
 
 
 def _dns_resolve_timeout(*args, **kwargs):
@@ -584,15 +611,23 @@ def open_upstream(payload, session_key=None, target_realm=None, usage_ctx=None,
                 usage_ctx["route_rule"] = str(route["matched"].get("name") or route["matched"].get("id") or "")[:80]
     # Size only: custom encoding preserves padded Base64 length. Do not allocate
     # the encoded multi-MB body here: account/session fields are still provisional.
-    _plain = json.dumps(body_obj, ensure_ascii=False).encode("utf-8")
-    _size = 4 * ((len(_plain) + 2) // 3)
-    del _plain
-    # issue #59：超限就地报 413，不发网络请求、不轮询账号（Broken pipe 会打爆账号池）
-    if _size > _p().MAX_UPSTREAM_BODY_BYTES:
-        log("outbound payload too large (%d bytes > %d) - refusing to send "
-            "(issue #59)" % (_size, _p().MAX_UPSTREAM_BODY_BYTES),
-            level="WARN", tag="chat")
-        raise PayloadTooLarge(_size, _p().MAX_UPSTREAM_BODY_BYTES)
+    # When official OSS image pre-upload is active for inline images, defer the wire
+    # size check until after OSS URL substitution shrinks multi-MB data URIs.
+    _can_oss_upload = (
+        qoder_image_upload.enabled()
+        and urllib.request.urlopen is _p()._ORIG_URLOPEN
+        and qoder_image_upload.has_inline_images(body_obj.get("messages"))
+    )
+    if not _can_oss_upload:
+        _plain = json.dumps(body_obj, ensure_ascii=False).encode("utf-8")
+        _size = 4 * ((len(_plain) + 2) // 3)
+        del _plain
+        # issue #59：超限就地报 413，不发网络请求、不轮询账号（Broken pipe 会打爆账号池）
+        if _size > _p().MAX_UPSTREAM_BODY_BYTES:
+            log("outbound payload too large (%d bytes > %d) - refusing to send "
+                "(issue #59)" % (_size, _p().MAX_UPSTREAM_BODY_BYTES),
+                level="WARN", tag="chat")
+            raise PayloadTooLarge(_size, _p().MAX_UPSTREAM_BODY_BYTES)
 
     client_session_key = session_key
     route_policy_active = bool(route and (route.get("configured") or route.get("tiers"))) and only_account is None
@@ -715,12 +750,6 @@ def open_upstream(payload, session_key=None, target_realm=None, usage_ctx=None,
                               # 不能用「一次提问」那个 id —— 否则每轮新提问缓存都归零。
                               fallback_session_id=((_conv or {}).get("window_id")
                                                    or (_conv or {}).get("id")))
-        encoded = qoder_encode(
-            json.dumps(body_obj, ensure_ascii=False).encode("utf-8"))
-        # Session/user_type may grow after preliminary preflight. Guard the actual
-        # signed wire body as well, before acquiring leases or sending any bytes.
-        if len(encoded) > _p().MAX_UPSTREAM_BODY_BYTES:
-            raise PayloadTooLarge(len(encoded), _p().MAX_UPSTREAM_BODY_BYTES)
         # 官方候选推理主机（国际版 api/api3/api2/api1）：近期 DNS/传输故障的主机
         # 会短期降权到队尾，签名只覆盖 path，换主机不影响签名有效性。
         hosts = _order_gateway_hosts(
@@ -728,6 +757,52 @@ def open_upstream(payload, session_key=None, target_realm=None, usage_ctx=None,
             background_probe=True)
         host_i = 0
         raw_url = hosts[host_i] + _p().CHAT_PATH
+        outbound_body = body_obj
+        if _can_oss_upload and hosts and getattr(account, "access_token", ""):
+            try:
+                _oss_sess = _get_cosy_session(account)
+                _oss_msgs, _oss_stats = qoder_image_upload.prepare_messages_for_account(
+                    body_obj.get("messages"),
+                    account=account,
+                    realm=account.realm or realm,
+                    origin=hosts[0],
+                    session=_oss_sess,
+                    validate_url=validate_public_http_url,
+                    logger=log,
+                )
+                if _oss_msgs is not body_obj.get("messages"):
+                    outbound_body = dict(body_obj, messages=_oss_msgs)
+                    if outbound_body.get("image_urls") or (
+                            isinstance(outbound_body.get("chat_context"), dict)
+                            and outbound_body["chat_context"].get("imageUrls")):
+                        _new_urls = [
+                            (part["image_url"].get("url")
+                             if isinstance(part.get("image_url"), dict)
+                             else part.get("image_url"))
+                            for msg in _oss_msgs
+                            if isinstance(msg, dict) and isinstance(msg.get("content"), list)
+                            for part in msg["content"]
+                            if isinstance(part, dict) and part.get("type") == "image_url"
+                        ]
+                        _new_urls = [u for u in _new_urls if isinstance(u, str) and u]
+                        if outbound_body.get("image_urls"):
+                            outbound_body["image_urls"] = _new_urls
+                        if isinstance(outbound_body.get("chat_context"), dict) and outbound_body["chat_context"].get("imageUrls"):
+                            _cc_copy = dict(outbound_body["chat_context"])
+                            _cc_copy["imageUrls"] = _new_urls
+                            outbound_body["chat_context"] = _cc_copy
+            except Exception as _oss_exc:
+                log("image oss pre-upload skipped (fail-open): %s" % str(_oss_exc)[:120],
+                    level="WARN", tag="image")
+        encoded = qoder_encode(
+            json.dumps(outbound_body, ensure_ascii=False).encode("utf-8"))
+        # Session/user_type may grow after preliminary preflight. Guard the actual
+        # signed wire body as well, before acquiring leases or sending any bytes.
+        if len(encoded) > _p().MAX_UPSTREAM_BODY_BYTES:
+            log("outbound payload too large (%d bytes > %d) - refusing to send "
+                "(issue #59)" % (len(encoded), _p().MAX_UPSTREAM_BODY_BYTES),
+                level="WARN", tag="chat")
+            raise PayloadTooLarge(len(encoded), _p().MAX_UPSTREAM_BODY_BYTES)
 
         # issue #56：团队账号的并发闸门 + 最小间隔（非团队账号直接返回 None）
         # 触顶时记录尝试并继续尝试池内其它可用账号，避免多号池因单号满槽直接 429。
@@ -765,6 +840,7 @@ def open_upstream(payload, session_key=None, target_realm=None, usage_ctx=None,
             tries = 0                 # 瞬时故障重试计数（1s/2s 退避）
             paid_confirmed = bool(usage_ctx.get("_paid_confirmed"))
             while True:
+                _req_t0 = time.monotonic()
                 try:
                     sess = _get_cosy_session(account)
                     headers = sess.headers(encoded, raw_url, model_key=model_key,
@@ -790,7 +866,12 @@ def open_upstream(payload, session_key=None, target_realm=None, usage_ctx=None,
                         resp = urllib.request.urlopen(req, timeout=600)
                     elif qoder_http_pool.pool_enabled():
                         resp = qoder_http_pool.open_request(
-                            req, timeout=600, proxy_map=_acct_proxy_map)
+                            req,
+                            timeout=600,
+                            connect_timeout=_upstream_connect_timeout(),
+                            header_timeout=_upstream_header_timeout(),
+                            proxy_map=_acct_proxy_map,
+                        )
                     else:
                         resp = qoder_accounts._opener_for_request(
                             proxy_map=_acct_proxy_map).open(req, timeout=600)
@@ -914,24 +995,25 @@ def open_upstream(payload, session_key=None, target_realm=None, usage_ctx=None,
                     # 若有多个官方候选域名，先将故障主机短期降权并立即切到下一个域名（免退避 sleep）；
                     # 仅在原地重试同一主机时才做 1s/2s 退避。
                     if _is_transient_transport(exc):
+                        _req_elapsed_s = max(0.0, time.monotonic() - _req_t0)
                         if len(hosts) > 1:
                             _note_gateway_host_failure(hosts[host_i])
                         if host_i + 1 < len(hosts):
                             host_i += 1
                             raw_url = hosts[host_i] + _p().CHAT_PATH
                             log("transient transport error on '%s' model '%s' "
-                                "(host %d/%d): %s - switching gateway host to %s"
+                                "(host %d/%d, after %.1fs): %s - switching gateway host to %s"
                                 % (account.uid[:8], model, host_i + 1,
-                                   len(hosts), str(exc)[:120],
+                                   len(hosts), _req_elapsed_s, str(exc)[:120],
                                    hosts[host_i]),
                                 level="WARN", tag="chat")
                             continue
                         if tries < _p().TRANSIENT_MAX_RETRIES:
                             log("transient transport error on '%s' model '%s' "
-                                "(try %d/%d): %s - retry in %ds"
+                                "(try %d/%d, after %.1fs): %s - retry in %ds"
                                 % (account.uid[:8], model, tries + 1,
                                    _p().TRANSIENT_MAX_RETRIES + 1,
-                                   str(exc)[:120], tries + 1),
+                                   _req_elapsed_s, str(exc)[:120], tries + 1),
                                 level="WARN", tag="chat")
                             tries += 1
                             time.sleep(tries)
