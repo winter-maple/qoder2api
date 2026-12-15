@@ -7,6 +7,29 @@
 - **v1.0.0** 起作为 **qoder2api** 独立开源项目发布，遵循语义化版本（`MAJOR.MINOR.PATCH`）。
 - 底层反代网关内核对齐 `qoder2api-hub v1.10.6` 与官方 `qodercli 1.1.112`；下方保留历史内核演进记录以供追溯。
 
+## v1.1.16 — 图片 OSS 预上传加速、分层上游超时、纯 Web 控制台统一与对齐 qodercli 1.1.112（2026-12-15）
+
+### 新增
+
+- **多模态图片 OSS 预上传与首字延迟（TTFT）优化**：
+  - 新增纯标准库模块 `qoder_image_upload.py`，对齐官方 `PUT /algo/api/v2/image/upload` 预上传链路，提供单账号 512 条 SHA-256 LRU 缓存、并发上传、在途去重与过期追踪，上传失败自动 fail-open 回退内联 Data URI；同步在 `/health` 暴露无敏感内容的上传与命中统计。
+  - `open_upstream()` 接入 OSS 预上传，将 29MB 请求体体积守卫延后至 OSS URL 替换之后，并在跨账号轮换期间保持请求体对象不可变，避免多图请求重复编码与大包传输拖慢首字响应。
+  - `qoder_images.py` 新增 `QD_IMAGE_TRANSCODE=fast` 极速转码档位，在关闭 OSS 上传时自动对多图启用快速回退，开启 OSS 上传时保持字节稳定性以最大化 Prompt Cache 命中率。
+- **连接池分层超时与长流稳定性增强**：
+  - `qoder_http_pool.py` 的 `open_request()` 拆分为 `connect_timeout`（15s）、`header_timeout`（120s）与 `stream`（600s）三层独立超时，启用 `TCP_NODELAY`、OS 级 `SO_KEEPALIVE` 与瞬时（`<1.5s`）空闲 `SSLEOFError` 透明恢复。
+
+### 改进
+
+- **统一收敛为纯 Web 控制台与轻量便携分发**：
+  - 移除 Windows 桌面端 WebView2 壳与单文件安装器，将 `qoder_updater.py`、`qoder_wb_admin.py`、`SystemUpdateCard.tsx` 与发版流水线统一收敛为便携 ZIP、自更新包与多架构 Docker 镜像，净精简 6,900+ 行维护代码；`start-qoder-proxy.bat` 支持启动后自动打开默认浏览器（可设 `QD_NO_OPEN=1` 跳过）。
+- **官方客户端基线版本同步至 `qodercli 1.1.112`**：
+  - 同步升级 `DEFAULT_COSY_VERSION`、双区 OpenAPI `User-Agent`（`Qoder/1.1.112`、`QoderWork/1.1.112`）、`_install_umid.py` 与 `Dockerfile` 的 `QODERCLI_VERSION` 至 `1.1.112`，并补齐 `1.1.110`~`1.1.112` / `cli1110`~`cli1112` 协议档位别名与文档说明。
+
+### 修复
+
+- **Python 3.9 兼容与测试稳定性**：
+  - 修复 `_test_backend_modularization.py` 在 Python 3.9 下缺少 `sys.stdlib_module_names` 时的标准库集合校验，并为 `_test_qoder.py` 补齐版本更新检查 DNS Mock，新增 `_test_image_oss_upload.py`、`_test_ttft_latency_optimizations.py` 与 `_test_hot_update.py` 回归套件。
+
 ## v1.1.15 — 后端架构模块化重构：`qoder_proxy` 与 `qoder_accounts` 高内聚拆解（2026-12-11）
 
 ### 重构与架构改进

@@ -89,7 +89,7 @@ from pathlib import Path
 
 _ORIG_URLOPEN = urllib.request.urlopen
 
-VERSION = "1.1.15"
+VERSION = "1.1.16"
 
 CURRENT_REALM = os.environ.get("QD_PROXY_DEFAULT_REALM", "cn")
 
