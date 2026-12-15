@@ -8,7 +8,7 @@
 # ---------------------------------------------------------------------------
 FROM --platform=$BUILDPLATFORM python:3.12-alpine AS umid-builder
 ARG TARGETARCH
-ARG QODERCLI_VERSION=1.1.109
+ARG QODERCLI_VERSION=1.1.112
 ARG REQUIRE_UMID=0
 WORKDIR /build
 COPY _install_umid.py ./

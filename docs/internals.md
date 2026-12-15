@@ -27,13 +27,13 @@
 
 | 项 | 值 |
 |---|---|
-| `cosy-version` | 自动对齐本机 CLI，兜底 `1.1.109`，可用 `QD_COSY_VERSION` 覆盖 |
+| `cosy-version` | 自动对齐本机 CLI，兜底 `1.1.112`，可用 `QD_COSY_VERSION` 覆盖 |
 | 推理 / 模型列表的 User-Agent | 默认 `modern` 档位对齐独立版 `Bun/1.3.9`（`QD_COSY_CLI_PROFILE=legacy` 回退 `undici`，`QD_COSY_UA` 可显式覆盖） |
 | 桌面客户端版本（签到请求头中使用） | `0.6.2`，可用 `QD_DESKTOP_VERSION` 覆盖 |
 | 签到 / 活动请求头 | 与官方桌面端一致：`Accept: application/json`、`User-Agent: Qoder`、`Authorization`、`Cosy-ClientType: 10`、`Cosy-Version`，有真实身份时再带 `Cosy-Machine*`（主机名取本机 hostname）；领取请求另带 `Content-Type` |
 | 国内版推理主机 | `gateway.qoder.com.cn` |
 | 国际版推理主机 | `api.qoder.sh`（配 `X-Qoder-Region: 2`），传输失败时依次切换到 `api3` / `api2` / `api1`（可用 `QD_INTL_GATEWAY` 覆盖） |
-| 账号接口的 User-Agent | 国内版 `QoderWork/1.1.109`，国际版 `Qoder/1.1.109` |
+| 账号接口的 User-Agent | 国内版 `QoderWork/1.1.112`，国际版 `Qoder/1.1.112` |
 | `X-Request-ID` | 每个请求纯随机的 32 位 hex |
 
 所有密码学算法（AES-128/256、GCM、RSA-PKCS1v15、DPAPI、QMC 解密）都在 `qoder_sign.py` 中用纯 Python 实现，因此在 alpine 容器中也不需要额外依赖。

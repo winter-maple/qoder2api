@@ -75,7 +75,7 @@ import urllib.request
 BLOB_MIN_LEN = 4000                     # 长 base64 字面量阈值（字符数）
 BUNDLE_MEMBER = "package/bundle/qoder-worker-runtime.mjs"
 REGISTRY_URL = "https://registry.npmjs.org/@qoder-ai/qodercli"
-PINNED_QODERCLI_VERSION = "1.1.109"     # 经验证的基线版本（可通过 --version / QD_QODERCLI_VERSION 覆盖）
+PINNED_QODERCLI_VERSION = "1.1.112"     # 经验证的基线版本（可通过 --version / QD_QODERCLI_VERSION 覆盖）
 USER_AGENT = "qoder2api/umid-installer"
 TARGET_FILENAME = "runtime-info"
 DEFAULT_DEST_DIRNAME = "umid"

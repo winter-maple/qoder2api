@@ -70,21 +70,21 @@ try:
     os.makedirs(_cli_a)
     os.makedirs(_cli_b)
     os.makedirs(_cli_old)
-    io.open(os.path.join(_cli_a, "version.txt"), "w", encoding="utf-8").write("1.1.110\n")
+    io.open(os.path.join(_cli_a, "version.txt"), "w", encoding="utf-8").write("1.1.113\n")
     io.open(os.path.join(_cli_b, "package.json"), "w", encoding="utf-8").write(
-        json.dumps({"name": "@qoder-ai/qodercli", "version": "1.1.109"}))
+        json.dumps({"name": "@qoder-ai/qodercli", "version": "1.1.112"}))
     io.open(os.path.join(_cli_old, "version.txt"), "w", encoding="utf-8").write("1.0.10\n")
 
     check("取多个本地安装中的最高合法版本",
-          S.detect_local_cli_version([_cli_old, _cli_b, _cli_a]) == "1.1.110")
+          S.detect_local_cli_version([_cli_old, _cli_b, _cli_a]) == "1.1.113")
     check("低于内置默认版本被忽略",
           S.detect_local_cli_version([_cli_old]) is None)
     check("QD_COSY_VERSION 显式值优先于 auto",
           S.resolve_cosy_version("1.2.3", auto_env="1", search_roots=[_cli_a]) == ("1.2.3", "env"))
     check("QD_COSY_VERSION=auto 对齐本机 CLI",
-          S.resolve_cosy_version("auto", search_roots=[_cli_a]) == ("1.1.110", "local_cli"))
+          S.resolve_cosy_version("auto", search_roots=[_cli_a]) == ("1.1.113", "local_cli"))
     check("默认自动对齐本机 CLI（未设置环境变量）",
-          S.resolve_cosy_version("", auto_env="", search_roots=[_cli_a]) == ("1.1.110", "local_cli"))
+          S.resolve_cosy_version("", auto_env="", search_roots=[_cli_a]) == ("1.1.113", "local_cli"))
     check("显式 QD_COSY_VERSION_AUTO=0 回退内置默认基线",
           S.resolve_cosy_version("", auto_env="0", search_roots=[_cli_a]) == (S.DEFAULT_COSY_VERSION, "default"))
 
@@ -714,7 +714,7 @@ try:
     _npm_win_pkg = os.path.join(_npm_win, "node_modules", "@qoder-ai", "qodercli")
     os.makedirs(_npm_win_pkg)
     io.open(os.path.join(_npm_win_pkg, "package.json"), "w", encoding="utf-8").write(
-        json.dumps({"name": "@qoder-ai/qodercli", "version": "1.1.109"}))
+        json.dumps({"name": "@qoder-ai/qodercli", "version": "1.1.112"}))
     # 同级无关 package.json 不得污染版本探测
     io.open(os.path.join(_npm_win, "package.json"), "w", encoding="utf-8").write(
         json.dumps({"name": "unrelated-workspace", "version": "9.9.9"}))
@@ -725,13 +725,13 @@ try:
     _npm_posix_pkg = os.path.join(_npm_posix, "lib", "node_modules", "@qoder-ai", "qodercli")
     os.makedirs(_npm_posix_pkg)
     io.open(os.path.join(_npm_posix_pkg, "package.json"), "w", encoding="utf-8").write(
-        json.dumps({"name": "@qoder-ai/qodercli", "version": "1.1.110"}))
+        json.dumps({"name": "@qoder-ai/qodercli", "version": "1.1.113"}))
 
     check("search_roots 识别 Windows 自定义 npm 全局前缀下的 @qoder-ai/qodercli 且忽略无关 package.json",
-          S.detect_local_cli_version([_npm_win]) == "1.1.109",
+          S.detect_local_cli_version([_npm_win]) == "1.1.112",
           S.detect_local_cli_version([_npm_win]))
     check("search_roots 识别 POSIX lib/node_modules/@qoder-ai/qodercli",
-          S.detect_local_cli_version([_npm_posix]) == "1.1.110",
+          S.detect_local_cli_version([_npm_posix]) == "1.1.113",
           S.detect_local_cli_version([_npm_posix]))
     with _mock.patch.dict(os.environ, {"APPDATA": os.path.join(TMP, "empty_appdata"),
                                        "NPM_CONFIG_PREFIX": "", "npm_config_prefix": ""}):
@@ -739,7 +739,7 @@ try:
             with _mock.patch("shutil.which", side_effect=lambda n: _shim_win if n == "qodercli" else None):
                 _det_which = S.detect_local_cli_version()
     check("shutil.which 命中自定义 npm shim 时自动向下查找 node_modules/@qoder-ai/qodercli",
-          _det_which == "1.1.109", _det_which)
+          _det_which == "1.1.112", _det_which)
 
     # 禁用思考严格守卫（对齐 qodercli 1.1.106 oEd）
     _meta_no_dis = {"thinking_config": {"enabled": {"efforts": {

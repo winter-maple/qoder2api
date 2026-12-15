@@ -202,7 +202,7 @@ REALM_CONFIGS = {
         "vpc_instance": (_VPC_CN or {}).get("instance", ""),
         "client_id": "1c5e33e1-364d-4ce6-b02c-acaa81274a5c",
         "redirect_uri": "qoder-work-cn://",
-        "ua": "QoderWork/1.1.109",
+        "ua": "QoderWork/1.1.112",
         "has_checkin": True,
         "send_client_id": True,    # CN 设备授权 URL: client_id + machine_id + redirect_uri
         "send_redirect_uri": True,
@@ -222,7 +222,7 @@ REALM_CONFIGS = {
         "client_id": "e883ade2-e6e3-4d6d-adf7-f92ceff5fdcb",
         "redirect_uri": "qoder://aicoding.aicoding-agent/login-success",
         "domain": "qoder.com",
-        "ua": "Qoder/1.1.109",
+        "ua": "Qoder/1.1.112",
         "has_checkin": False,
         "send_client_id": True,    # Intl 设备授权 URL: client_id + machine_id (无 redirect_uri)
         "send_redirect_uri": False,

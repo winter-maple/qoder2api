@@ -269,7 +269,7 @@ Redis 仅开放 Compose 内部网络，数据由专用命名卷保存。
 | `QD_MACHINE_IDENTITY_RESET` | — | 设为 `1` 时，启动后清空缓存并换新身份 |
 | `QD_MACHINE_IDENTITY_VOTE` | `1` | 首次采集身份时多次采样取多数，设为 `0` 时只采一次 |
 | `QD_DESKTOP_VERSION` | `0.6.2` | 覆盖签到请求里上报的桌面客户端版本号 |
-| `QD_COSY_VERSION` | `auto`（兜底 `1.1.107`） | 覆盖推理 / 模型请求里上报的 CLI 版本号（`cosy-version` 请求头与签名 payload） |
+| `QD_COSY_VERSION` | `auto`（兜底 `1.1.112`） | 覆盖推理 / 模型请求里上报的 CLI 版本号（`cosy-version` 请求头与签名 payload） |
 | `QD_DEVICE_ID_LEGACY` | `0` | 设为 `1` 时，推理用的设备码保持 v1.5.9 之前的 32 位 hex 形态（默认是 UUIDv4 形态）。从旧版本升级、不想让上游把存量账号看成换了设备时使用 |
 | `QD_COSY_OS_HEADERS` | `1` | 请求携带 `cosy-machineos`（SSE 另带 `cosy-machinehostname`）请求头，`0` 表示关闭 |
 | `QD_COSY_MACHINE_OS` | 按运行平台 | 覆盖 `cosy-machineos` 的取值；默认 Windows 上为 `x86_64_win32`、其他平台为 `x86_64_linux`，设为 `auto` 时按系统与架构自动识别（`{x86_64,aarch64}_{win32,darwin,linux}`） |
@@ -471,8 +471,8 @@ lenient 是**折中**：它把「整轮丢失」换成「这一轮没有工具�
 
 | 变量 / 命令 | 默认值 | 说明 |
 |---|---|---|
-| `QD_COSY_VERSION=auto` | `auto`（兜底 `1.1.107`） | 默认按纯文件只读方式探测本机 Qoder CLI 版本（`~/.qoder/bin/qodercli/version.txt`、`@qoder-ai/qodercli/package.json` 等），取不低于 `1.1.107` 的最高合法版本自动对齐 `cosy-version`；显式版本号优先，`QD_COSY_VERSION_AUTO=0` 可固定基线 |
-| `QD_COSY_CLI_PROFILE` | `modern` | 默认对齐官方独立版 `qodercli 1.1.107` 协议头：推理去掉硬编码 `cosy-clientip: 169.254.198.161` 与 `accept-encoding`、补 `connection: keep-alive`；非推理 `cosy-clientip` 对齐 `machineId`、`GET /model/list` 发标准空 body；`User-Agent` 对齐 `Bun/1.3.9`（显式 `QD_COSY_UA` 仍优先；设为 `legacy` 可回退旧基线） |
+| `QD_COSY_VERSION=auto` | `auto`（兜底 `1.1.112`） | 默认按纯文件只读方式探测本机 Qoder CLI 版本（`~/.qoder/bin/qodercli/version.txt`、`@qoder-ai/qodercli/package.json` 等），取不低于 `1.1.112` 的最高合法版本自动对齐 `cosy-version`；显式版本号优先，`QD_COSY_VERSION_AUTO=0` 可固定基线 |
+| `QD_COSY_CLI_PROFILE` | `modern` | 默认对齐官方独立版 `qodercli 1.1.112` 协议头：推理去掉硬编码 `cosy-clientip: 169.254.198.161` 与 `accept-encoding`、补 `connection: keep-alive`；非推理 `cosy-clientip` 对齐 `machineId`、`GET /model/list` 发标准空 body；`User-Agent` 对齐 `Bun/1.3.9`（显式 `QD_COSY_UA` 仍优先；设为 `legacy` 可回退旧基线） |
 | `QD_COSY_REGION_HEADER` | `1`（开启） | 对国际版 `*.qoder.sh` 端点自动携带官方 `X-Qoder-Region`（`api1=1`，`api2/api3/api/center=2`；可用 `QD_QODER_REGION` 显式覆盖），CN 端点不发送 |
 | `QD_COSY_NATIVE_UMID` | `off` | 单自用号对齐官方 CLI 的原生设备身份复用：`auto` 在同区仅 1 个启用账号时自动复用本机 `~/.qoder/umid-cache.json` + `installation_id`（或 `runtime-info.exe`）下发真实 `Cosy-MachineToken` / `MachineType` / `MachineCode` 与本机主机名；同区超过 1 个账号时自动回退每号隔离派生（`force` 可强制） |
 | `QD_PASSTHROUGH_PARAMS` | `0` | 设为 `1` 时将 `temperature` / `top_p` / `top_k` / `stop` 透传进上游 `parameters`（`tool_choice` 已默认透传进 `parameters.tool_choice`） |

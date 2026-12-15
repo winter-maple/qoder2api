@@ -42,7 +42,7 @@ check("PINNED_QODERCLI_VERSION matches DEFAULT_COSY_VERSION",
 _docker = open(os.path.join(ROOT, "Dockerfile"), encoding="utf-8").read()
 check("Dockerfile ARG QODERCLI_VERSION matches DEFAULT_COSY_VERSION",
       ("ARG QODERCLI_VERSION=%s" % S.DEFAULT_COSY_VERSION) in _docker)
-for _prof in ("1.1.107", "cli1107", "1.1.109", "cli1109"):
+for _prof in ("1.1.107", "cli1107", "1.1.109", "cli1109", "1.1.112", "cli1112"):
     with mock.patch.dict(os.environ, {"QD_COSY_CLI_PROFILE": _prof}, clear=False):
         check("QD_COSY_CLI_PROFILE=%s resolves to modern" % _prof,
               S.cosy_cli_profile() == "modern", S.cosy_cli_profile())

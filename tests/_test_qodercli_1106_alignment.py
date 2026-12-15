@@ -22,9 +22,9 @@ declare_suite(__file__, [
 ])
 
 
-# ---------------------------------------------------------------- 1) COSY 1.1.109 default & Org headers
-print("[1] qoder_sign: 1.1.109 default, modern profile default & Cosy-Organization-* headers")
-check("DEFAULT_COSY_VERSION bumped to 1.1.109", S.DEFAULT_COSY_VERSION == "1.1.109", S.DEFAULT_COSY_VERSION)
+# ---------------------------------------------------------------- 1) COSY 1.1.112 default & Org headers
+print("[1] qoder_sign: 1.1.112 default, modern profile default & Cosy-Organization-* headers")
+check("DEFAULT_COSY_VERSION bumped to 1.1.112", S.DEFAULT_COSY_VERSION == "1.1.112", S.DEFAULT_COSY_VERSION)
 with mock.patch.dict(os.environ, {}, clear=False):
     os.environ.pop("QD_COSY_CLI_PROFILE", None)
     os.environ.pop("QD_COSY_UA", None)
@@ -258,10 +258,10 @@ check("INTL Account.headers includes X-Qoder-Region: 2; CN omits it",
       _intl_acc.headers().get("X-Qoder-Region") == "2"
       and "X-Qoder-Region" not in _cn_acc.headers(),
       (_intl_acc.headers().get("X-Qoder-Region"), _cn_acc.headers().get("X-Qoder-Region")))
-check("DESKTOP_CLIENT_VERSION aligned to 0.6.2 & REALM UA to 1.1.109",
+check("DESKTOP_CLIENT_VERSION aligned to 0.6.2 & REALM UA to 1.1.112",
       A.DESKTOP_CLIENT_VERSION == "0.6.2"
-      and A.REALM_CONFIGS["intl"]["ua"] == "Qoder/1.1.109"
-      and A.REALM_CONFIGS["cn"]["ua"] == "QoderWork/1.1.109")
+      and A.REALM_CONFIGS["intl"]["ua"] == "Qoder/1.1.112"
+      and A.REALM_CONFIGS["cn"]["ua"] == "QoderWork/1.1.112")
 
 # Probe credits includes https://api.qoder.sh and sends X-Qoder-Region header
 _seen_probes = []
